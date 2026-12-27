@@ -1,0 +1,158 @@
+{
+  "bytes": 24053,
+  "checks": {
+    "alias_cache": true,
+    "canvas_coordinates": true,
+    "confirmation_no_root_flash": true,
+    "direct_model_center": true,
+    "dual_path_dedup": true,
+    "explosion_cleanup": true,
+    "fabricator_network_only": true,
+    "frame_and_spear": true,
+    "invalid_box_fallback": true,
+    "large_inventory_priority": true,
+    "marker_center_matches": true,
+    "mdl_canvas": true,
+    "menu_cleanup": true,
+    "mock_idle_scans_per_second": 10,
+    "model_id": true,
+    "moving_center": true,
+    "multiple_sources": true,
+    "network_target_position": true,
+    "network_without_units": true,
+    "numeric_flags": true,
+    "preset_priority": true,
+    "remote_without_resource": true,
+    "resource_lookup": true,
+    "schema_recovery": true,
+    "session_cleanup": true,
+    "settings": true,
+    "source_type_check": true,
+    "spatial_model_center": true,
+    "stale_point_rejected": true,
+    "switch_clears_profile": true,
+    "synced_point": true,
+    "target_switch": true,
+    "unit_fallback": true,
+    "zero_height": true,
+    "zero_sync_point": true
+  },
+  "entry": "mods/2375120981/g60_lock_line/main",
+  "guid": "a5b82dbb-f7bf-5cbc-b6d9-443d00ed4fae",
+  "no_debug_hud": true,
+  "no_font_resources": true,
+  "no_mdl_or_hub_bundled": true,
+  "no_snapshot_file_logging": true,
+  "package_files": [
+    "manifest.json",
+    "mod-manager.xml",
+    "README.md",
+    "CREDITS.md",
+    "9ba626afa44a3aa3.patch_0",
+    "9ba626afa44a3aa3.patch_0.stream",
+    "9ba626afa44a3aa3.patch_0.gpu_resources"
+  ],
+  "packaged_runtime_verified": false,
+  "path": "release/G60-Lock-Line-MDL-v1.2.1.zip",
+  "presets": {
+    "groups": 50,
+    "models": 85,
+    "types": 157
+  },
+  "resource_count": 16,
+  "sha256": "2b3af5856a57a568e4aa051b51b87b71755fb953a6b6d861d3e74c2bb237da72",
+  "source_sha256": {
+    "mods/2375120981/g60_lock_line/enemy_presets": "692baa14f323128c7704f39759cd08514d06019ada880512c9d000afa3987e6d",
+    "mods/2375120981/g60_lock_line/line_camera_selector": "2c5b6019fd2c70a9e4edf208159bf503c64cf374ae16ddeefd23ee6b013c0605",
+    "mods/2375120981/g60_lock_line/line_canvas": "51df5760e1667f31557cec20d4b44033235c7e74159842e8bd815babea68f38a",
+    "mods/2375120981/g60_lock_line/line_marker_shapes": "69a03cc5ece0ce878e04f64253af77a0d7720093cc0380d1a5d939a32c2ae77f",
+    "mods/2375120981/g60_lock_line/line_observation_scope": "cad8b210be5ff36db48a7ec19a3bcaa9c7c9719baf224476ae2a198629783f1d",
+    "mods/2375120981/g60_lock_line/line_projection": "9fd1dabfcd038a37592ce0a57731fa00236c1c3443d184b9233b3735bff2577c",
+    "mods/2375120981/g60_lock_line/line_screen_renderer": "dfd62a4b1fab0f72dd6d9322130410967969d00d722e4313776daedad29bb88d",
+    "mods/2375120981/g60_lock_line/main": "6e0de1c337b3f1c9d65951570e892b2ebf521fc0a85f9e4b806f9cc5435bea9a",
+    "mods/2375120981/g60_lock_line/model_anchor": "5ae2bf9a3dc52879b3606c6e14cada217120b5207b0636609b0e9d37f55e3f87",
+    "mods/2375120981/g60_lock_line/network_tracker": "b118702e48764df46c49b204be02de5edc6af703103484dde320b8bbbdb63456",
+    "mods/2375120981/g60_lock_line/owned_ids": "bd0ca825dfc04c712a904425282b7697686572f1670a617cd375ee0cae2a69fb",
+    "mods/2375120981/g60_lock_line/probe_lines": "3dd2682d038791c3e75d22709ede67f529f31d6373a882f7cfbd5d66908be619",
+    "mods/2375120981/g60_lock_line/probe_menu": "73999785e1d068660af3e3aa7c4794dd61866b73fa70cf480845a285b92f60e7",
+    "mods/2375120981/g60_lock_line/probe_position": "28a48cae22800ebe2fcfa77205b8a6d2b6ca680ae8492bf4493348c9cd845867",
+    "mods/2375120981/g60_lock_line/probe_spatial_center": "edb9b75f087faddcecc4193fa5f1699c2b172d556c1eb225d46f13272bf842bf",
+    "mods/2375120981/g60_lock_line/probe_visual": "7c3c2da48f3d0d234ee9cc4345577146cde36b57a40993e3f0d3178a8ac75a0f"
+  },
+  "user_verified_baseline": "1.0.0",
+  "validation": {
+    "build": "27243501",
+    "entities_sha256": "a668370512f18561f2dd20dc2d50f4b0d37972251f64a836b73f1b147d03fa97",
+    "fields_checked": {
+      "enabled_state": {
+        "bits": 3,
+        "id": "5dd8181b",
+        "kind": 1,
+        "order": 54
+      },
+      "has_been_thrown": {
+        "bits": 1,
+        "id": "23f4fac3",
+        "kind": 0,
+        "order": 14
+      },
+      "has_exploded": {
+        "bits": 1,
+        "id": "1fd8c429",
+        "kind": 0,
+        "order": 3
+      },
+      "is_activated": {
+        "bits": 1,
+        "id": "974988fb",
+        "kind": 0,
+        "order": 8
+      },
+      "is_armed": {
+        "bits": 1,
+        "id": "b0e87fae",
+        "kind": 0,
+        "order": 9
+      },
+      "position": {
+        "bits": 17,
+        "id": "8bbeb160",
+        "kind": 3,
+        "order": 29
+      },
+      "target_goid": {
+        "bits": 15,
+        "id": "ac08fe53",
+        "kind": 1,
+        "order": 52
+      },
+      "target_position": {
+        "bits": 12,
+        "id": "7a4bdbbe",
+        "kind": 3,
+        "order": 53
+      },
+      "throwable_position": {
+        "bits": 24,
+        "id": "6ac6c2b5",
+        "kind": 3,
+        "order": 17
+      },
+      "thrower": {
+        "bits": 15,
+        "id": "1c3842b6",
+        "kind": 1,
+        "order": 20
+      }
+    },
+    "filediver_commit": "5efb5518134bf3e59cdceec114ab88b27da56f33",
+    "live_game_test": "pending",
+    "mock_with_installed_schema": 60,
+    "network_config_sha256": "a73681030fbbd290a9dd68dab650e50d698be928bf8a5333f17dde4d154c476c",
+    "resource": "8e325c933e55bf62",
+    "same_manager_guid": true,
+    "source_baseline": "2375120981/G60-Lock-Line@651f1f912003c7c1c47db3c7490dc1c8473bcfdc",
+    "type": "aac34d6b"
+  },
+  "version": "1.2.1"
+}

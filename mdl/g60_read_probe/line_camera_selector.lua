@@ -31,7 +31,7 @@ function M.new(engine,emit)
             emit('camera_scan units='..#scan)
         end
         if scan then
-            local last=math.min(#scan,cursor+63)
+            local last=math.min(#scan,cursor+255)
             for i=cursor,last do
                 local unit=scan[i]
                 local ok,count=pcall(function()
@@ -72,6 +72,7 @@ function M.new(engine,emit)
             end
         end
         candidates=live_candidates
+        if not best and not scan and cooldown==0 then candidates={} end
         if not best or ambiguous then status(ambiguous and 'ambiguous' or (#candidates==0 and 'not_found' or 'pose_mismatch'));return nil end
         local near=Camera.near_range(best.camera)
         assert(type(near)=='number' and near==near and near>0 and near<100,'camera near range bound')

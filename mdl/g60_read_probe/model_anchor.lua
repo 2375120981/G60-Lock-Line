@@ -1,0 +1,88 @@
+local profiles=require('enemy_presets')
+local M={}
+local types,models,queries,buildings={},{},{},{}
+for _,p in ipairs(profiles) do
+    for token in p[3]:gmatch('%S+') do
+        local hash,name=token:match('^(%x+):?(.*)$')
+        types[hash]=p
+        if name~='' then types[name]=p end
+        queries[#queries+1]={hash,name,p}
+        if p[1]=='Fabricator' then buildings[#buildings+1]={hash,name,p} end
+    end
+    for hash in p[4]:gmatch('%S+') do models[hash]=p end
+end
+
+local function call(fn,...)
+    if type(fn)=='function' then
+        local ok,v=pcall(fn,...)
+        if ok then return v end
+    end
+    return nil
+end
+local function lookup(ids,v)
+    if type(v)=='userdata' then v=call(ids.to_hex,v) end
+    if type(v)=='number' and math.abs(v)<=4294967295 and v==math.floor(v) then
+        v=string.format('%08x',v%4294967296)
+    end
+    if type(v)~='string' then return nil end
+    v=v:lower()
+    if types[v] then return types[v] end
+    local h=v:match('^#id%[(%x+)%]$') or v:gsub('^0x','')
+    if #h<=8 and h:match('^%x+$') then return types[string.rep('0',8-#h)..h],tonumber(h,16)~=0 end
+end
+
+-- Check all Fabricator variants before even asking the synchronizer for a Unit.
+function M.fabricator(E,session,id)
+    local G,ids=E.GameSession,E.IdString32 or {}
+    for _,q in ipairs(buildings) do
+        if call(G.game_object_is_type,session,id,q[2])==true then return q[3] end
+    end
+    for _,fn in ipairs({G.game_object_type or false,G.game_object_type_name or false}) do
+        local p=lookup(ids,call(fn,session,id))
+        if p and p[1]=='Fabricator' then return p end
+    end
+end
+
+-- State belongs to one uninterrupted lock. Never cache a world point.
+function M.identify(E,session,s,unit)
+    if s.profile then return s.profile end
+    local G,ids=E.GameSession,E.IdString32 or {}
+    if not s.cursor then
+        s.cursor=1
+        local byId,hash=lookup(ids,call(G.game_object_type,session,s.id))
+        local byName,namedHash=lookup(ids,call(G.game_object_type_name,session,s.id))
+        s.profile=byId or byName
+        -- An explicit unknown network hash can reuse an existing mesh.
+        s.unknown=not s.profile and (hash or namedHash)
+    end
+    M.model(E,s,unit)
+    -- Some hosts only expose is_type. Bound work and cache misses too.
+    if not s.profile and type(G.game_object_is_type)=='function' then
+        for i=s.cursor,math.min(#queries,s.cursor+31) do
+            local q=queries[i]
+            s.cursor=i+1
+            local key=q[2]
+            if key=='' then key=call(ids.from_hex,q[1]) end
+            if key and call(G.game_object_is_type,session,s.id,key)==true then
+                s.profile=q[3]
+                break
+            end
+        end
+    end
+    return s.profile
+end
+function M.model(E,s,unit)
+    if not s.profile and not s.unknown and unit and unit~=s.checked then
+        s.checked=unit
+        local name=call((E.Unit or {}).debug_name,unit)
+        if type(name)=='string' then
+            name=name:lower()
+            s.profile=models[name:match('#id%[(%x+)%]') or name]
+        end
+    end
+    return s.profile
+end
+function M.point(p,root)
+    return {root[1],root[2],root[3]+p[2]},'PRESET',p[1]
+end
+return M

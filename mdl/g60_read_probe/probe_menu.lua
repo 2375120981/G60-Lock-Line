@@ -6,7 +6,7 @@ local definitions={
  {key='line_color',id='g60_read_probe.line_color',label='线条颜色',
   choices={'白色','红色','蓝色','黄色'},description='点击循环切换：白色、红色、蓝色、黄色；应用于连线和标记。'},
  {key='target_shape',id='g60_read_probe.target_shape',label='锁定标记形状',
-  choices={'方框十字','十字','飞矛准星'},description='点击循环切换旧版标记预设；默认方框十字，估算圆环保留。'}
+  choices={'方框十字','十字','飞矛准星'},description='点击循环切换锁定标记，默认使用方框十字。'}
 }
 local function call(fn,...)
  if type(fn)~='function'then return nil end

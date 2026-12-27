@@ -1,6 +1,6 @@
 # G60 Lock Line · G60 锁定指示线
 
-当前分支维护 **MDL 适配版 1.0.2**：[下载管理器安装包](mdl/release/G60-Lock-Line-MDL-v1.0.2.zip) · [安装、构建与验证说明](mdl/README.md) · [MDL 源码](mdl/g60_read_probe)。依赖 MDL3，设置项支持点击循环切换配色和准星。1.0.2 目标线修复通过离线测试，游戏内验证待完成。
+当前分支维护 **MDL 正式版 1.2.1**。[下载管理器安装包](mdl/release/G60-Lock-Line-MDL-v1.2.1.zip) · [安装、构建与验证说明](mdl/README.md) · [MDL 源码](mdl/g60_read_probe)。使用 [MDL3](https://ayakamods.com/mods/mdl3-preview-%E9%BA%A6%E5%BD%93%E5%8A%B33-%E9%A2%84%E8%A7%88%E7%89%88%EF%BC%81.5710/) 画布与 G60 同步目标字段。已通过离线测试和玩家实机复测。机器人构筑者使用独立网络定位，复测中未再出现此前的崩溃。
 
 独立版 V1.2.2 保留在 [main 分支](https://github.com/2375120981/G60-Lock-Line/tree/main)。下文为该版本的历史说明；两个版本的版本号分别维护。
 

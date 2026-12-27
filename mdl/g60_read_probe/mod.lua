@@ -1,12 +1,12 @@
 -- G60 Lock Line; MDL-managed lifecycle.
-local VERSION='1.0.2'
-local Runtime=require('probe_runtime')
+local VERSION='1.2.1'
+local Runtime=require('network_tracker')
 local Visual=require('probe_visual')
 local Menu=require('probe_menu')
 local Definition
 local state
 local function log(tag,message)
-    if state and state.ctx.log and (tag=='ERROR'or tag=='TARGET_WAIT')then
+    if state and state.ctx.log and (tag=='ERROR'or tag=='TRACK'or tag=='READER'or tag=='LINE_STATE')then
         pcall(state.ctx.log,'[G60] '..tag..' '..tostring(message))
     end
 end
@@ -19,18 +19,15 @@ end
 Definition={
     name='G60 锁定线',version=VERSION,author='2375120981',
     menu_id='mods/2375120981/g60_lock_line/main',
-    description='显示G60锁定连线与目标标记，支持队友目标估算、配色和准星形状设置。',
+    description='读取 G60 的同步目标，在 MDL 画布显示锁定线、定位圈和准星。',
     options={Visual.options[1],Visual.options[2]},
     on_enable=function(ctx)
         stop()
         state={ctx=ctx or{},active=true}
+        log('READER','START '..VERSION)
         local current=state
         local E=rawget(_G,'stingray')or{}
-        local build
-        if type((E.Application or{}).build_identifier)=='function'then
-            local ok,value=pcall(E.Application.build_identifier);if ok then build=value end
-        end
-        state.runtime=Runtime.new(E,log,build,state.ctx.settings)
+        state.runtime=Runtime.new(E,log,state.ctx.settings)
         state.settings=Menu.new(Definition,state.ctx,function(values)
             if state==current and state.active then state.runtime.set_settings(values)end
         end,log)

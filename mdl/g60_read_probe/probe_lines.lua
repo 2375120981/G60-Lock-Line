@@ -17,7 +17,10 @@ function M.new(E,emit,settings)
     function R.clear()
         if renderer then pcall(renderer.clear,renderer) end
     end
-    function R.shutdown() R.clear();renderer=nil end
+    function R.shutdown()
+        if renderer then pcall(renderer.destroy or renderer.clear,renderer) end
+        renderer=nil
+    end
     function R.set_settings(values)
         local next_visual,key=Visual.resolve(values)
         if key==visual_key then return end
@@ -49,9 +52,10 @@ function M.new(E,emit,settings)
                 end
             end
         end
+        if #segments==0 then R.clear();status('OUT_OF_RANGE');return 'OUT_OF_RANGE',0 end
         local ok,drawn,why=pcall(renderer.draw,renderer,segments)
         if not ok or not drawn then
-            R.clear();status('DRAW_FAILED '..tostring(why or drawn));return 'RENDERER_ERROR',0
+            R.shutdown();status('DRAW_FAILED '..tostring(why or drawn));return 'RENDERER_ERROR',0
         end
         if not renderer.camera_model then status('WAIT_CAMERA');return 'WAIT_CAMERA',0 end
         status(links>0 and 'DRAWING' or 'WAIT_TARGET_POSITION')

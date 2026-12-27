@@ -6,7 +6,7 @@ BASE='mods/2375120981/g60_lock_line/'
 ENTRY=BASE+'main'
 PATCH='9ba626afa44a3aa3.patch_0'
 LUA=0xA14E8DFA2CD117E2
-VERSION='1.0.2'
+VERSION='1.2.1'
 
 def resource_hash(name):
  data=name.encode();mask=(1<<64)-1;m=0xC6A4A7935BD1E995;h=len(data)*m&mask
@@ -49,6 +49,18 @@ def main():
   if name=='mod':source='-- HD2-Addon: '+ENTRY+'\n'+source
   sources[resource]=source.encode('utf8')
  lua=LuaRuntime(unpack_returned_tuples=True)
+ profiles=lua.execute(raw['enemy_presets'])
+ types,models=set(),set()
+ for row in profiles.values():
+  assert row[1] and 0<=row[2]<100
+  for token in row[3].split():
+   h,_,alias=token.partition(':')
+   assert re.fullmatch('[0-9a-f]{8}',h) and h not in types,token
+   if alias:assert resource_hash(alias)>>32==int(h,16),token
+   types.add(h)
+  for h in row[4].split():
+   assert re.fullmatch('[0-9a-f]{16}',h) and h not in models,h
+   models.add(h)
  for name,source in sources.items():
   lua.compile(source.decode(),name=name)
   for dep in re.findall(r"require\(['\"]([^'\"]+)['\"]\)",source.decode()):assert dep in sources,(name,dep)
@@ -63,29 +75,23 @@ def main():
   decoded[e[0]]=patch[e[2]+8:e[2]+8+size]
  for name,body in sources.items():assert decoded[resource_hash(name)]==body
  # Load the actual namespaced resources through a mock MDL host. No game calls.
- lua.globals().SOURCES=lua.table_from({n:s.decode()for n,s in sources.items()})
+ assert not {'probe_runtime','probe_estimator','probe_enemy_pool','probe_data'} & raw.keys()
+ lua.globals().SOURCES=lua.table_from({n:decoded[resource_hash(n)].decode() for n in sources})
+ lua.globals().package.preload.line_canvas=lua.compile(raw['line_canvas'])
+ lua.execute((ROOT/'tests/check_canvas.lua').read_text(encoding='utf8'))
  lua.globals().BASE=BASE;lua.globals().ENTRY=ENTRY;lua.globals().VERSION=VERSION
  checks=lua.execute((ROOT/'tests/release_package.lua').read_text(encoding='utf8'))
- readme="""# G60 锁定线 1.0.2
-
-将压缩包导入管理器，启用并部署，重启游戏后在 MDL 中启用“G60 锁定线”。升级时请移除先前手动安装的版本，避免重复加载。
-
-支持本机与队友 G60 连线、目标标记及队友目标估算。估算目标附加圆环。
-无 G60 时暂停场景扫描和模型坐标查询，保留轻量敌人事件记录；首次投掷后按需预热，期间保留网络位置显示。\n在 MDL 设置中点击切换：白 / 红 / 蓝 / 黄；方框十字 / 十字 / 飞矛准星。默认白色＋方框十字。
-
-依赖 MDL3；建议同时启用 HD2 Data Hub，以提供更多敌人候选。
-MDL3 与 HD2 Data Hub 作者：M!ni$try0fSc!eиce。
-请前往 [MDL3 官方发布页](https://ayakamods.com/mods/mdl3-preview-%E9%BA%A6%E5%BD%93%E5%8A%B33-%E9%A2%84%E8%A7%88%E7%89%88%EF%BC%81.5710/) 阅读说明与免责条款并下载安装。包内不包含这些依赖组件。
-"""
+ readme=(ROOT/'README.md').read_text(encoding='utf8').split('## 开发与验证')[0]
+ assert VERSION in readme and 'ayakamods.com' in readme
  credits="""# 来源
 
 原项目：[2375120981/G60-Lock-Line](https://github.com/2375120981/G60-Lock-Line)，V1.2.2，提交 cd433d5c67bfd0d25b8b0e82a97baf1d24a5a0ce。
-相机投影、几何标记、目标估算和外观参数沿用该项目；MDL 读取与生命周期适配独立实现。
+本版基于 mdl 分支 1.0.2，沿用相机投影、几何标记和外观参数。画布适配和测试由 Codex 与 DeepSeek 协作完成。
 循环设置参考 BFV Hit And Kill Feedback V2.2.0 的 ModOptionsMenu 接口用法；不包含其组件。
 本模组为非官方适配，不代表 MDL3 作者或游戏官方提供担保。
 """
  guid=str(uuid.uuid5(uuid.NAMESPACE_URL,'https://github.com/2375120981/G60-Lock-Line/MDL'))
- manifest={'Guid':guid,'Name':'G60 锁定线','Version':VERSION,'Description':'显示G60锁定连线与目标标记，支持队友目标估算和配色、形状设置。需要MDL3。'}
+ manifest={'Guid':guid,'Name':'G60 锁定线','Version':VERSION,'Description':'显示G60锁定连线与目标标记，按 G60 同步字段读取目标，支持配色和形状设置。需要 MDL3 dev70。'}
  files={'manifest.json':(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode(),
   'mod-manager.xml':'<mod id="g60-lock-line-mdl" name="G60 锁定线" />\n'.encode('utf8'),
   'README.md':readme.encode(),'CREDITS.md':credits.encode(),PATCH:patch,PATCH+'.stream':b'',PATCH+'.gpu_resources':b''}
@@ -99,9 +105,9 @@ MDL3 与 HD2 Data Hub 作者：M!ni$try0fSc!eиce。
   assert z.testzip()is None
   for n,b in files.items():assert z.read(n)==b
   assert not any(n.endswith(('.lua','.log','.bak'))or'test'in n.lower()for n in z.namelist())
- report={'version':VERSION,'path':str(output.resolve()),'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
+ report={'version':VERSION,'path':output.relative_to(ROOT).as_posix(),'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
   'bytes':output.stat().st_size,'resource_count':len(sources),'entry':ENTRY,'guid':guid,
-  'user_verified_baseline':'1.0.0','packaged_runtime_verified':False,'checks':dict(checks.items()),
+  'presets':{'groups':len(profiles),'types':len(types),'models':len(models)},'user_verified_baseline':'1.0.0','packaged_runtime_verified':False,'checks':dict(checks.items(),canvas_coordinates=True),
   'no_debug_hud':True,'no_font_resources':True,'no_snapshot_file_logging':True,'no_mdl_or_hub_bundled':True,
   'package_files':list(files),'source_sha256':{n:hashlib.sha256(s).hexdigest()for n,s in sources.items()}}
  (ROOT/f'VERIFICATION-{VERSION}.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')

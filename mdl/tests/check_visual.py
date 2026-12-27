@@ -43,7 +43,7 @@ end end
 row.estimated=true;lines.draw({row});assert(draw_rows[1].estimated_marker.style=='ring','estimated ring lost')
 assert(created==1 and cleared>0,'settings unnecessarily recreated renderer')
 local changes,initial,stopped=nil,nil,false
-loaded.probe_runtime={new=function(_,_,_,settings)
+loaded.network_tracker={new=function(_,_,settings)
  initial=settings
  return {set_settings=function(s)changes=s end,shutdown=function()stopped=true end}
 end}

@@ -1,5 +1,5 @@
 -- Bounded scene discovery and spatial buckets; overlapping models are allowed.
-local Data=require('probe_data')
+local Position=require('probe_position')
 local M={}
 local function call(fn,...)
  if type(fn)~='function'then return nil end
@@ -12,7 +12,8 @@ local function separation(c,p)
  return math.min(c.pos and squared(c.pos,p)or math.huge,c.pos1 and squared(c.pos1,p)or math.huge)
 end
 local function cell(p)return math.floor(p[1]/8)..':'..math.floor(p[2]/8)..':'..math.floor(p[3]/8)end
-function M.new(E,emit)
+function M.new(E,emit,read_position)
+ local position=read_position or Position.position
  local A,W,U,B=E.Application or{},E.World or{},E.Unit or{},E.Matrix4x4 or{}
  local world,scan,cursor,clock,next_scan,last_scan=nil,nil,0,0,0,-10
  local candidates,index,seen,animated,grid,bindings,enemies={},{},{},{},{},{},{}
@@ -39,8 +40,8 @@ function M.new(E,emit)
  local function sample(c)
   R.stats.samples=R.stats.samples+1
   if not valid(c)then unlink(c);c.pos,c.pos1=nil,nil;return false end
-  local p=Data.position(call(U.world_position,c.unit,0));local p1
-  if c.nodes>=2 then p1=Data.position(call(U.world_position,c.unit,1))end
+  local p=position(call(U.world_position,c.unit,0));local p1
+  if c.nodes>=2 then p1=position(call(U.world_position,c.unit,1))end
   local k0,k1=p and cell(p),p1 and cell(p1)
   if k0~=c.cell0 or k1~=c.cell1 then
    unlink(c);c.cell0,c.cell1=k0,k1;bucket(c,k0);if k1~=k0 then bucket(c,k1)end
@@ -74,15 +75,18 @@ function M.new(E,emit)
   end
   return out
  end
- local function box(c,root)
-  if not valid(c)then return nil end
-  local pose,half=call(U.box,c.unit,true)
-  local point=pose and Data.position(call(B.translation,pose));local extent=Data.position(half)
+ function R.unit_center(unit,root)
+  if not root or call(U.alive,unit)~=true then return nil end
+  local pose,half=call(U.box,unit,true)
+  local point=pose and position(call(B.translation,pose));local extent=position(half)
   if not point or not extent then return nil end
   local n=0
   for i=1,3 do if extent[i]<0 or extent[i]>100 then return nil end;n=n+extent[i]^2 end
-  if n<.0001 or squared(point,root)>(2*math.sqrt(n)+3)^2 or not valid(c)then return nil end
+  if n<.0001 or squared(point,root)>(2*math.sqrt(n)+3)^2 or call(U.alive,unit)~=true then return nil end
   return point
+ end
+ local function box(c,root)
+  if valid(c)then return R.unit_center(c.unit,root)end
  end
  local function remove(c)
   unlink(c);index[c.unit]=nil;seen[c.unit]=nil
@@ -93,7 +97,7 @@ function M.new(E,emit)
    if last~=c then last.fast_slot=j end;c.fast_slot=nil
   end
  end
- function R.step(now,active)
+ function R.step(now,active,work_limit)
   clock=now;active=active~=false
   if not active then return end
   local current=call(A.main_world);local worlds=call(A.worlds);local live=false
@@ -112,7 +116,7 @@ function M.new(E,emit)
    local raw,work=0,0
    -- Known scenery handles need no repeat mesh/ID/node queries. Scan the
    -- recent end first, with separate bounds on cheap lookups and engine work.
-   while cursor>=1 and raw<256 and work<32 do
+   while cursor>=1 and raw<256 and work<(work_limit or 32) do
     local unit=scan[cursor];cursor=cursor-1;raw=raw+1
     local c=index[unit]
     if not seen[unit]then
@@ -163,7 +167,14 @@ function M.new(E,emit)
    for _,row in ipairs(query(root,12))do
     local c=row.c
     if sample(c)then
-     local d=separation(c,root);if d<first then first,best=d,c end
+     local d=separation(c,root)
+     -- Prefer an animated body over a coincident static child on first bind.
+     local tied=best and math.abs(d-first)<=.0004 and d<=.16 and first<=.16
+     local preferAnimation=tied and c.fast_slot and not best.fast_slot
+     local preferDistance=not tied or (c.fast_slot~=nil)==(best.fast_slot~=nil)
+     if preferAnimation or (preferDistance and d<first) then
+      first,best=d,c
+     end
     end
    end
    if binding and valid(binding.c)then
@@ -178,8 +189,11 @@ function M.new(E,emit)
   if clock>binding.last then binding.seen=binding.seen+1;binding.last=clock end
   if binding.seen<3 then return nil,'SPATIAL_CONFIRMING'end
   local point=box(best,root)
-  if not point then return nil,'SPATIAL_BOX_UNAVAILABLE'end
-  return point,'UNIT_SPATIAL_BOX_CENTER'
+  if not point then return nil,'SPATIAL_BOX_UNAVAILABLE',best.unit end
+  return point,'UNIT_SPATIAL_BOX_CENTER',best.unit
+ end
+ function R.retain(active)
+  for id in pairs(bindings)do if not active[id]then bindings[id]=nil end end
  end
  function R.forget_enemy(key)enemies[key]=nil end
  function R.enemy_position(key,root,network_id)

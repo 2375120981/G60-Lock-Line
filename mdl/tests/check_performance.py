@@ -60,7 +60,7 @@ return {active_engine_calls=active_calls,idle_engine_calls=idle_calls,idle_scene
 '''
 def run(code):
  lua=LuaRuntime(unpack_returned_tuples=True)
- lua.globals().SOURCES=lua.table_from({'probe_data':(ROOT/'g60_read_probe/probe_data.lua').read_text(encoding='utf8')})
+ lua.globals().SOURCES=lua.table_from({n:(ROOT/'g60_read_probe'/f'{n}.lua').read_text(encoding='utf8') for n in ('probe_data','probe_position')})
  lua.globals().CODE=code
  start=time.perf_counter();r=dict(lua.execute(fixture).items());r['mock_wall_seconds']=round(time.perf_counter()-start,4)
  return r
