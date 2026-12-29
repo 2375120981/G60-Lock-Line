@@ -26,10 +26,12 @@ function M.new(E,emit,config)
         local model=main and selector:sample(main)
         if not model then self:clear();return true end
         self.camera_model=true -- no camera userdata retained beyond this frame
+        emit('canvas_begin')
         local w,h=pen:begin()
         local view=E.Vector2(w,h)
         local V=E.Vector3
         local function project(p)
+            emit('project')
             local v=E.Camera.world_to_screen(model.camera,V(p[1],p[2],p[3]),nil,view)
             local x,y=V.x(v),V.y(v)
             if math.abs(x)<1e10 and math.abs(y)<1e10 then return {x,y} end
@@ -65,7 +67,9 @@ function M.new(E,emit,config)
                 if b==s.to then marker(s.end_marker,pb) end
             end
         end
+        emit('canvas_finish')
         pen:finish()
+        emit('complete')
         return true
     end
     return R

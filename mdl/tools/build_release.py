@@ -6,7 +6,7 @@ BASE='mods/2375120981/g60_lock_line/'
 ENTRY=BASE+'main'
 PATCH='9ba626afa44a3aa3.patch_0'
 LUA=0xA14E8DFA2CD117E2
-VERSION='1.2.1'
+VERSION='1.2.8'
 
 def resource_hash(name):
  data=name.encode();mask=(1<<64)-1;m=0xC6A4A7935BD1E995;h=len(data)*m&mask
@@ -52,15 +52,34 @@ def main():
  profiles=lua.execute(raw['enemy_presets'])
  types,models=set(),set()
  for row in profiles.values():
-  assert row[1] and 0<=row[2]<100
+  assert row[1] and (row[2] is False or 0<=row[2]<100)
+  assert row[5] is False or -100<row[5]<100
   for token in row[3].split():
    h,_,alias=token.partition(':')
    assert re.fullmatch('[0-9a-f]{8}',h) and h not in types,token
    if alias:assert resource_hash(alias)>>32==int(h,16),token
    types.add(h)
   for h in row[4].split():
-   assert re.fullmatch('[0-9a-f]{16}',h) and h not in models,h
+   assert re.fullmatch('[0-9a-f]{16}',h),h
    models.add(h)
+ missing=lua.execute(raw['missing_position'])
+ assert len(profiles)==233 and len(types)==233 and len(list(missing.keys()))==46
+ for h,spec in missing.items():
+  assert h in types and resource_hash(spec.alias)>>32==int(h,16)
+  assert not spec.resource or re.fullmatch('[0-9a-f]{16}',spec.resource)
+  row=next(x for x in profiles.values() if x[3][:8]==h)
+  assert (spec.resource or '')==row[4]
+ import csv
+ with (ROOT/'定位配置-233.csv').open(encoding='utf-8-sig') as fp:
+  rows={v['类型ID'][2:]:v for v in csv.DictReader(fp)}
+ assert set(rows)==types
+ for row in profiles.values():
+  h=row[3][:8];v=rows[h]
+  assert bool(missing[h])==(v['position字段']=='缺失')
+  assert row[4]==(v['模型ID'][2:] if v['本机资源核对']=='找到' else '')
+  dz=row[2] if row[2] is not False else row[5]
+  if dz is False:assert v['实际Z修正米']==''
+  else:assert float(v['实际Z修正米'])==dz
  for name,source in sources.items():
   lua.compile(source.decode(),name=name)
   for dep in re.findall(r"require\(['\"]([^'\"]+)['\"]\)",source.decode()):assert dep in sources,(name,dep)
@@ -91,7 +110,7 @@ def main():
 本模组为非官方适配，不代表 MDL3 作者或游戏官方提供担保。
 """
  guid=str(uuid.uuid5(uuid.NAMESPACE_URL,'https://github.com/2375120981/G60-Lock-Line/MDL'))
- manifest={'Guid':guid,'Name':'G60 锁定线','Version':VERSION,'Description':'显示G60锁定连线与目标标记，按 G60 同步字段读取目标，支持配色和形状设置。需要 MDL3 dev70。'}
+ manifest={'Guid':guid,'Name':'G60 锁定线','Version':VERSION,'Description':'使用原版模型高度、包围盒中心和网络坐标定位，按 G60 同步字段读取目标，支持配色和形状设置。需要 MDL3 dev70。'}
  files={'manifest.json':(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode(),
   'mod-manager.xml':'<mod id="g60-lock-line-mdl" name="G60 锁定线" />\n'.encode('utf8'),
   'README.md':readme.encode(),'CREDITS.md':credits.encode(),PATCH:patch,PATCH+'.stream':b'',PATCH+'.gpu_resources':b''}

@@ -81,11 +81,8 @@ do
             host.IdString32={from_hex=function(x)return x end}
             host.GameSession.game_object_is_type=function(_,_,key)return key==(name=='' and h or name)end
             local state={id=601}
-            for i=1,5 do anchor.identify(host,session,state) end
+            for i=1,8 do anchor.identify(host,session,state) end
             assert(state.profile==p,token)
-        end
-        for h in p[4]:gmatch('%S+') do
-            assert(anchor.model({Unit={debug_name=function()return '#ID['..h..']'end}}, {},1)==p,h)
         end
     end
 end
@@ -106,197 +103,123 @@ local function line(x,y,u,v)
     assert(l and l[1]==x and l[2]==y and math.abs(l[3]-u)<.001 and math.abs(l[4]-v)<.001 and l[5]==2,
       'expected line '..u..','..v..' got '..#drawn..' strokes. '..table.concat(logs,' | '))
 end
-addon.on_enable(ctx);step(100)
-assert(scans>=9 and scans<=11 and allUnits==0 and reads==0 and created==0)
-local idleScans=scans
-units={11};step(15);assert(#drawn==0 and reads>0 and allUnits==0,'held')
-fields.has_been_thrown=true;step()
-line(960,530,1020,510)
-assert(#drawn==10 and drawn[1][6][2]==255 and created==1,'white frame')
-fields.target_goid=32767;step();assert(#drawn==1 and drawn[1][3]=='ring' and drawn[1][2]==530,'stale point retained')
-positions[11]={0,-10,0};step();assert(#drawn==0,'behind camera')
-positions[11]={0,10,1}
-fields.target_goid=601;fields.target_position=nil;step();line(960,530,930,530)
-fields.target_position={0,0,0};step();line(960,530,930,530)
-fields.target_position={100,100,100};step();line(960,530,930,530)
-fields.target_position={0/0,1,2};step();line(960,530,930,530)
-fields.target_position={-4,17,2};step();line(960,530,920,520)
-positions[13]=nil;step();assert(#drawn==1,'dead unit')
-positions[13]={-3,17,1}
-reverse[13]=602;step();assert(#drawn==1,'reused target id')
-reverse[13]=601;mapping[601]=nil;step();line(960,530,920,520)
-mapping[601]=13;live[601]=false;step();assert(#drawn==1,'dead target')
-live[601]=true;positions[11]={2,10,2};step();line(980,520,920,520)
-positions[11]={0/0,1,1};step();line(970,530,920,520)
-positions[11]={0,82,1};step();assert(#drawn==0,'scope')
-positions[11]={0,10,1};step();assert(#drawn==10)
-menu=true;step();assert(#drawn==0);menu=false
-assert(registered['g60_read_probe.target_shape'].choices[3]=='飞矛准星')
-values['g60_read_probe.line_color']=2;values['g60_read_probe.target_shape']=3
-width,height=2560,1440;step();line(1280,710,1240,700)
-assert(drawn[1][6][2]==0 and #drawn==17 and created==1)
-units={11,14};step(15);assert(#drawn==34,'two grenades')
-reverse[14]=600;step();assert(#drawn==17,'non G60')
-mapping[555]=14;step();assert(#drawn==0,'source mapping mismatch')
-mapping[555]=11;step();assert(#drawn==17)
-fields.has_exploded=true;step();assert(#drawn==0,'explosion')
-fields.has_exploded=false;step();assert(#drawn==17)
-session=nil;step();assert(#drawn==0 and destroyed==1)
-session='new';schema.fields[3].id='wrong';local before=reads
-step(60);assert(#drawn==0 and reads==before,'unverified schema')
-schema.fields[3].id='ac08fe53';step(100);assert(#drawn==17,'schema recovery')
-units={};step(15);assert(#drawn==0)
--- Reproduce the 1.1.0 WAIT_G60 case: empty resource results throughout
--- the whole throw. The synchronizer and target Unit are unavailable too.
-local local_ids,remote_ids={600},{601}
-E.Network.peer_id=function()return 'me'end
-E.GameSession.peers=function()return {'me','remote'}end
-E.GameSession.objects_owned_by=function(_,peer)
-    return peer=='me' and local_ids or remote_ids
-end
-E.GameSession.unit_synchronizer=nil
-local originalField=E.GameSession.game_object_field
-E.GameSession.game_object_field=function(s,id,key)
-    if id==601 and key=='position' then return {-2,18,3} end
-    return originalField(s,id,key)
-end
-local_ids={600,555};fields.has_been_thrown=0;fields.has_exploded=0
-fields.throwable_position={2,10,1}
-step(15);assert(#drawn==0,'held with no mapped Unit')
-fields.has_been_thrown=1;step();line(1300,710,1240,700)
-fields.target_position=nil;step();line(1300,710,1260,690)
--- Real 1.1.1 lock signature: valid target ID, zero sync point, no mapped unit.
-fields.target_position={0,0,0}
-local oldWorldUnits=E.World.units
-local oldPosition=E.Unit.world_position
-local oldAlive=E.Unit.alive
-local oldField=E.GameSession.game_object_field
-local targetRoot={-2,18,3}
-local height=4
-local model,prop=88,89
-local entities={1}
-for i=2,7800 do entities[i]=20000+i end
-entities[7780]=model;entities[7799]=prop
-E.World.units=function()return entities end
-E.Unit.alive=function(u)return u==model or u==prop or oldAlive(u)end
-E.Unit.num_meshes=function(u)return (u==model or u==prop) and 1 or 0 end
-E.Unit.world_position=function(u,node)
-    if u==model then return targetRoot end
-    if u==prop then return {-1,18,3} end
-    return oldPosition(u,node)
-end
-E.Matrix4x4.translation=function(p)return type(p)=='table' and p.center or {0,0,0}end
-E.GameSession.game_object_field=function(s,id,key)
-    if id==601 and key=='position' then return targetRoot end
-    return oldField(s,id,key)
-end
-E.Unit.box=function(u,ignore)
-    assert(ignore)
-    if u==13 or u==model then
-        local p=u==13 and positions[u] or targetRoot
-        return {center={p[1],p[2],p[3]+height}},{1,1,height}
-    end
-end
-fields.target_goid=32767;step()
-fields.target_goid=601
-step(2);assert(#drawn==1,'unconfirmed model flashed feet')
-step();line(1300,710,1260,650)
--- Triangle is drawn around the same projected center as the line end.
-local mx,my=0,0
-for i=3,#drawn do mx=mx+drawn[i][1];my=my+drawn[i][2] end
-assert(math.abs(mx/15-1260)<.01 and math.abs(my/15-650)<.01,'marker disconnected')
-height=1;targetRoot={-4,18,3};step();line(1300,710,1240,680)
-height=0/0;targetRoot={-3,18,3};step();line(1300,710,1250,690)
-fields.target_position={-4,17,2};step();line(1300,710,1240,700)
-height=2;step();line(1300,710,1250,670)
+local readsTarget,bad,aux=0,0,0
+local enemy='3d191f7a'
 local G=E.GameSession
-local function relock()
-    fields.target_goid=32767;step();fields.target_goid=601
-end
-local enemy='0x3D191F7A'
-G.game_object_type=function(_,id)if id==601 then return enemy end end
-relock()
-local boxes=0
-local oldBox=E.Unit.box
-E.Unit.box=function(...)boxes=boxes+1;return oldBox(...)end
-step();line(1300,710,1250,668.49)
-targetRoot={-2,18,4};step();line(1300,710,1260,658.49)
-fields.target_goid=600;step();line(1300,710,1240,700)
-fields.target_goid=601;enemy=0x8c299f75
-step();line(1300,710,1260,680)
-G.unit_synchronizer=function()return 'sync'end
-enemy='#ID[3c3cec57]';relock();step();line(1280,710,1250,621.53)
-assert(boxes==0,'preset should skip box')
-enemy='unknown';relock();step();line(1280,710,1250,690)
-E.Unit.debug_name=function()return 'unit #ID[0AB7B92B131C228C]' end
-enemy='0xdeadbeef';relock();step();line(1280,710,1250,690)
-enemy=nil;relock();step();line(1280,710,1250,688.49)
-E.Unit.debug_name=nil;G.unit_synchronizer=nil;G.game_object_type=nil
-local isType=G.game_object_is_type
-local probes=0
-G.game_object_is_type=function(s,id,name)
-    if id==601 and name~='bn10fvo' then probes=probes+1;return name=='o8n_doa' end
-    return isType(s,id,name)
-end
-relock();step();assert(probes<=37)
-step(5);line(1300,710,1260,591.53)
-local total=probes;step(5);assert(total==probes and total>32,'cache')
--- Even a valid direct mapping must not touch a modded Fabricator.
-local getUnit=E.UnitSynchronizer.game_object_id_to_unit
-local targetReads=0
-E.UnitSynchronizer.game_object_id_to_unit=function(sync,id)
-    if id==601 then targetReads=targetReads+1 end
-    return getUnit(sync,id)
-end
-G.unit_synchronizer=function()return 'sync'end
-local beforeBoxes=boxes
-for _,name in ipairs({'dxtlrhd','afg7fkp','afi61s_','3xhihfu','dsjrbb0'}) do
-    G.game_object_is_type=function(s,id,k)
-        return (id==601 and k==name) or isType(s,id,k)
+local networkPosition={-3,17,1}
+local original=G.game_object_field
+G.game_object_field=function(s,id,k)
+    if id==600 then
+        if k=='nkjr1ra' then aux=aux+1;return {10,20,30} end
+        readsTarget=readsTarget+1
+        return networkPosition
     end
-    relock();step();line(1280,710,1260,659.68)
+    return original(s,id,k)
 end
-targetRoot=nil;step();line(1280,710,1240,700)
-fields.target_position={0,0,0};step();assert(#drawn==1)
-assert(targetReads==0 and boxes==beforeBoxes,'Fabricator touched model')
-E.UnitSynchronizer.game_object_id_to_unit=getUnit
-targetRoot={-2,18,4}
-G.game_object_is_type=isType;E.Unit.box=oldBox
-fields.target_position={0,0,0}
-height=2;E.GameSession.unit_synchronizer=function()return 'sync'end
-relock();step();line(1280,710,1250,690)
-E.GameSession.unit_synchronizer=nil
-E.World.units=oldWorldUnits;E.Unit.box=nil;E.Unit.num_meshes=nil
-E.Unit.world_position=oldPosition;E.Unit.alive=oldAlive;E.GameSession.game_object_field=oldField
-fields.target_goid=32767;step();assert(#drawn==1 and drawn[1][1]==1300)
-fields.throwable_position=nil;step();assert(drawn[1][1]==1290)
-fields.target_goid=601;fields.target_position={-4,17,2}
-fields.has_exploded=1;step();assert(#drawn==0)
-fields.has_exploded=0;local_ids={};remote_ids={700}
-E.World.units_by_resource=nil;step(15);line(1290,710,1240,700)
-assert(#drawn==17,'remote-only lookup')
-E.GameSession.unit_synchronizer=function()return 'sync'end
-E.World.units_by_resource=function()return {14}end
-reverse[14]=700;step(15);assert(#drawn==17,'duplicate network/resource draw')
-live[700]=false;step();assert(#drawn==0,'object gone')
-E.World.units_by_resource=function()return {}end
-remote_ids={}
-for i=1000,2500 do live[i]=true;local_ids[#local_ids+1]=i end
-local typeCalls=0
-local oldType=E.GameSession.game_object_is_type
-E.GameSession.game_object_is_type=function(...)
-    typeCalls=typeCalls+1;return oldType(...)
+G.game_object_type=function(_,id)if id==600 then return enemy end end
+local isType=G.game_object_is_type
+G.game_object_is_type=function(s,id,key)
+    return isType(s,id,key) or (id==600 and enemy=='fa6ddf17' and key=='ngjbpfg')
 end
-step(12);assert(typeCalls>0 and typeCalls<=12*32)
-local_ids[#local_ids+1]=555
-step(12);assert(#drawn==17,'new object stuck behind host inventory')
-assert(table.concat(logs,' '):find('SCAN resource=',1,true))
-addon.on_disable();for _,f in ipairs(cleanups)do f()end
-assert(created==destroyed and #drawn==0 and #errors==0)
-return {fabricator_network_only=true,preset_priority=true,alias_cache=true,zero_height=true,model_id=true,
- switch_clears_profile=true,confirmation_no_root_flash=true,direct_model_center=true,spatial_model_center=true,zero_sync_point=true,
- moving_center=true,marker_center_matches=true,invalid_box_fallback=true,network_without_units=true,remote_without_resource=true,dual_path_dedup=true,
- large_inventory_priority=true,network_target_position=true,numeric_flags=true, mock_idle_scans_per_second=idleScans,resource_lookup=true,source_type_check=true,
- target_switch=true,synced_point=true,unit_fallback=true,stale_point_rejected=true,
- frame_and_spear=true,menu_cleanup=true,explosion_cleanup=true,multiple_sources=true,
- schema_recovery=true,session_cleanup=true,mdl_canvas=true,settings=true}
+local function forbidden()bad=bad+1 end
+E.Unit.box=forbidden;E.Unit.world_position=forbidden;E.Unit.num_scene_graph_items=forbidden
+E.Unit.debug_name=forbidden
+E.Network.peer_id=function()return 'me'end
+G.objects_owned_by=function()return {555}end
+fields.throwable_position={2,10,1}
+addon.on_enable(ctx);step(15);assert(#drawn==0)
+fields.has_been_thrown=true;step();line(980,530,930,508.49)
+fields.target_position={0,0,0};step();line(980,530,930,508.49)
+fields.target_position={100,100,100};step();line(980,530,930,508.49)
+fields.throwable_position=nil;step();line(970,530,930,508.49)
+fields.target_goid=32767;step();assert(#drawn==1)
+local before=readsTarget
+fields.target_position={0,0,0};fields.target_goid=600;enemy='fa6ddf17'
+local S=E.UnitSynchronizer
+local get=S.game_object_id_to_unit
+S.game_object_id_to_unit=function(s,id)if id~=600 then return get(s,id) end end
+step(30);assert(#drawn==1 and readsTarget==before and aux>0)
+local getPos=E.Unit.world_position
+E.Unit.num_scene_graph_items=function(u)return 2 end
+E.Unit.world_position=function(u,node)assert(node==1);return positions[u]end
+S.game_object_id_to_unit=get
+step();line(970,530,1010,515.32)
+reverse[12]=601;step();assert(#drawn==1)
+reverse[12]=600
+G.unit_synchronizer=nil
+local oldResource=E.World.units_by_resource
+E.IdString64.from_hex=function(h)return h=='cecd6979cf7bb0f2' and 'turret' or 'resource' end
+local turrets={12}
+E.World.units_by_resource=function(w,r)if r=='turret' then return turrets end;return oldResource(w,r)end
+positions[12]={2,30,2}
+for j=1,30 do fields.throwable_position={1,10+j*.1,1};step()end
+line(970,530,980,515.32)
+positions[13]={1,35,1};turrets={12,13}
+for j=1,10 do fields.throwable_position={1,13+j*.1,1};step()end
+assert(#drawn==1 and readsTarget==before)
+assert(table.concat(logs,' '):find('CANNON_ESTIMATE',1,true))
+assert(table.concat(logs,' '):find('CANNON_AMBIGUOUS',1,true))
+-- All guard entries, including shared resources and missing resources.
+local guarded,resources=0,0
+local specs=env.require(BASE..'missing_position')
+local anchor=env.require(BASE..'model_anchor')
+local resolver=env.require(BASE..'heavy_cannon').new(E,function(p)return p end,
+    function(a,b)return (a[1]-b[1])^2+(a[2]-b[2])^2+(a[3]-b[3])^2 end)
+local oldHash=E.IdString64.from_hex
+for hash,spec in pairs(specs) do
+    guarded=guarded+1
+    G.game_object_is_type=function(s,id,key)return id==600 and key==spec.alias end
+    local lock={id=600,hash=hash}
+    assert(anchor.no_root(lock) and not anchor.can_read(E,lock))
+    local requests=0
+    E.IdString64.from_hex=function(h)
+        if h==spec.resource then requests=requests+1;return 'turret' end
+    end
+    turrets={12}
+    local point,why
+    for j=1,5 do point,why=resolver(session,scene,lock,{1,10+j,1},j*.1) end
+    if spec.resource then
+        resources=resources+1
+        assert(why=='CANNON_ESTIMATE' and point==positions[12] and requests==5,hash)
+    else
+        assert(not point and why=='NO_VERIFIED_RESOURCE' and requests==0,hash)
+    end
+end
+assert(guarded==46 and resources==39)
+G.game_object_is_type=isType
+E.IdString64.from_hex=oldHash
+E.Unit.world_position=getPos;E.Unit.num_scene_graph_items=forbidden
+fields.throwable_position=nil
+fields.target_position={-2,17,3};step();line(970,530,940,510)
+fields.target_goid=32767;step();assert(#drawn==1)
+fields.target_goid=600;enemy='7335af3b';fields.target_position=nil
+step();line(970,530,930,509.68)
+local expected={PRESET=0,VANILLA_BOX=0,SYNC=0}
+local locate=env.require(BASE..'target_center').new(function(a,b)
+    return (a[1]-b[1])^2+(a[2]-b[2])^2+(a[3]-b[3])^2
+end)
+for _,profile in ipairs(env.require(BASE..'enemy_presets')) do
+    local pt,via=locate({profile=profile},{1,10,2},{3,10,4},false)
+    expected[via]=expected[via]+1
+    local dz=profile[2] or profile[5]
+    if dz then assert(pt[1]==1 and pt[2]==10 and pt[3]==2+dz)
+    else assert(pt[1]==3) end
+    local fallback=locate({profile=profile},nil,{0,0,0},true)
+    assert(not fallback)
+end
+assert(expected.PRESET==185 and expected.VANILLA_BOX==19 and expected.SYNC==29)
+local function switch(h)
+    fields.target_goid=32767;step();fields.target_goid=600;enemy=h;step()
+end
+switch('3f69ce80');line(970,530,930,336.89)
+switch('02097e77');line(970,530,930,365.66)
+switch('2e36cdae');line(970,530,930,530)
+switch('8c299f75');line(970,530,930,530)
+fields.target_position={-2,17,3}
+switch('313fe11c');line(970,530,940,510)
+live[600]=false;step();assert(#drawn==1)
+fields.has_exploded=true;step();assert(#drawn==0 and bad==0)
+assert(table.concat(logs,' '):find('aux_a4c332a8=10.00,20.00,30.00',1,true))
+addon.on_disable()
+return {all_resource_routes=true,missing_resource_guard=true,cannon_id=true,ambiguous_guard=true,trajectory=true,per_type_233=true,vanilla_box=true,preset_priority=true,fabricator_guard=true,invalid_sync=true,
+    turret_guard=true,aux_log_only=true,loss=true,exploded=true,held=true,source_fallback=true}

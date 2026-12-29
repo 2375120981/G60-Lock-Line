@@ -9,6 +9,10 @@ local function call(fn,...)
 end
 function M.new(E,emit,settings)
     local R={};local renderer
+    local stages={}
+    local function stage(k)
+        if not stages[k] then stages[k]=true;emit('STEP','render.'..k) end
+    end
     local last_status
     local visual,visual_key=Visual.resolve(settings)
     local function status(s)
@@ -19,7 +23,7 @@ function M.new(E,emit,settings)
     end
     function R.shutdown()
         if renderer then pcall(renderer.destroy or renderer.clear,renderer) end
-        renderer=nil
+        renderer=nil;stages={}
     end
     function R.set_settings(values)
         local next_visual,key=Visual.resolve(values)
@@ -32,10 +36,12 @@ function M.new(E,emit,settings)
     function R.draw(rows)
         if E.Window and call(E.Window.show_cursor)==true then R.clear();return 'MENU',0 end
         if #rows==0 then R.clear();return 'WAIT_G60',0 end
+        stage('origin')
         local origin_ok,origin=pcall(Scope.camera_origin,E)
         if not origin_ok or not origin then R.clear();status('WAIT_CAMERA');return 'WAIT_CAMERA',0 end
         if not renderer then
-            local ok,value=pcall(ScreenRenderer.new,E,function(s)emit('LINE_RENDER',s)end,{visual_style=visual})
+            stage('create')
+            local ok,value=pcall(ScreenRenderer.new,E,stage,{visual_style=visual})
             if not ok then status('RENDERER_ERROR '..tostring(value));return 'RENDERER_ERROR',0 end
             renderer=value
         end
@@ -53,6 +59,7 @@ function M.new(E,emit,settings)
             end
         end
         if #segments==0 then R.clear();status('OUT_OF_RANGE');return 'OUT_OF_RANGE',0 end
+        stage('draw')
         local ok,drawn,why=pcall(renderer.draw,renderer,segments)
         if not ok or not drawn then
             R.shutdown();status('DRAW_FAILED '..tostring(why or drawn));return 'RENDERER_ERROR',0

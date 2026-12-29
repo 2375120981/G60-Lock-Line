@@ -1,7 +1,6 @@
 -- G-60 has its own Unit resource. G-50 shares the field layout, not the type.
 local Lines=require('probe_lines')
 local Owned=require('owned_ids')
-local Spatial=require('probe_spatial_center')
 local Anchor=require('model_anchor')
 local M={}
 local RESOURCE='8e325c933e55bf62'
@@ -35,7 +34,6 @@ function M.new(E,emit,settings)
     local api={}
     local time,nextScan,nextSchema=0,0,0
     local world,session,rid,schema,status
-    local spatial,spatialAt
     local tracked,entries={},{}
     local owned=Owned.new(E,TYPE)
     local nextStats,resourceCount=0,0
@@ -44,7 +42,6 @@ function M.new(E,emit,settings)
     end
     local function reset(w,s)
         lines.shutdown()
-        if spatial then spatial.reset();spatialAt=nil end
         world,session,rid,schema=w,s,nil,nil
         tracked,entries={},{};nextScan=0;nextSchema=0
         owned=Owned.new(E,TYPE)
@@ -60,20 +57,8 @@ function M.new(E,emit,settings)
         end
         if finite(x) and finite(y) and finite(z) then return {x,y,z} end
     end
-    spatial=Spatial.new(E,emit,vector)
-    local function warm_models()
-        -- A single bounded pass per frame, shared by simultaneous grenades.
-        if spatialAt~=time and type(U.box)=='function' and type(U.num_meshes)=='function' then
-            spatialAt=time
-            spatial.step(time,true,192)
-        end
-    end
-    local function unit_position(unit)
-        local n=call(U.num_scene_graph_items,unit)
-        if type(n)=='number' and n>0 and n<=65536 then
-            return vector(call(U.world_position,unit,n>1 and 1 or 0))
-        end
-    end
+    local locate=require('target_center').new(distance2)
+    local cannon=require('heavy_cannon').new(E,vector,distance2)
     local function ensure_schema()
         if schema then return true end
         if time<nextSchema then return false end
@@ -123,15 +108,20 @@ function M.new(E,emit,settings)
         if v==true or v==1 then return true end
         if v==false or v==0 then return false end
     end
-    local function sample(sync,id,unit,e)
+    -- Each label appears once per tracked grenade. Do not trace idle object scans.
+    local function trace(e,id,label)
+        e.steps=e.steps or {}
+        if not e.steps[label] then
+            e.steps[label]=true
+            emit('STEP','g60='..id..' '..label)
+        end
+    end
+    local function sample(id,e)
+        local function mark(label) trace(e,id,label) end
+        mark(e.held and 'after_held.validate' or 'validate')
         if call(G.game_object_exists,session,id)~=true
             or call(G.game_object_is_type,session,id,TYPE)~=true then e.anchor=nil;return end
-        if not unit and sync then
-            local mapped=call(S.game_object_id_to_unit,sync,id)
-            if mapped and call(U.alive,mapped)==true and call(S.unit_to_game_object_id,sync,mapped)==id then
-                unit=mapped
-            end
-        end
+        mark(e.held and 'after_held.flags' or 'flags')
         local exploded=flag(field(id,'has_exploded'))
         local thrown=flag(field(id,'has_been_thrown'))
         if exploded==true then
@@ -146,89 +136,82 @@ function M.new(E,emit,settings)
         end
         if thrown~=true or exploded~=false then e.anchor=nil;report('WAIT_THROW_FLAGS');return end
         e.ended=false
-        local from=unit and unit_position(unit)
-        local source='UNIT'
-        if not from then
-            local flight=vector(field(id,'throwable_position'))
-            local pos=vector(field(id,'position'))
-            if flight and distance2(flight,ORIGIN)>.01 then from=flight;source='THROWABLE'
-            else from=pos;source='POSITION' end
+        mark('source.throwable_position')
+        local from=vector(field(id,'throwable_position'))
+        local source='THROWABLE'
+        if not from or distance2(from,ORIGIN)<=.01 then
+            from=vector(field(id,'position'))
+            source='POSITION'
+            if from and distance2(from,ORIGIN)<=.01 then from=nil end
         end
         if not from then report('WAIT_SOURCE_POSITION');return end
+        mark('target.id')
         local target=field(id,'target_goid')
-        local point=vector(field(id,'target_position'))
+        mark('target.position')
+        local tv=field(id,'target_position')
+        mark('target.vector.'..type(tv))
+        local point=vector(tv)
+        mark('target.validate')
         local root,to,centerReason
         local kind='NO_LOCK'
         -- A stale point after a lock breaks must never keep a line alive.
         if valid_id(target) and target~=id and call(G.game_object_exists,session,target)==true then
             if not e.anchor or e.anchor.id~=target then
-                e.anchor={id=target,start=time,building=Anchor.fabricator(E,session,target)}
+                emit('TRACK','g60='..id..' lock='..target..' previous='..tostring(e.anchor and e.anchor.id))
+                e.anchor={id=target,start=time}
             end
-            if e.anchor.building then
-                -- Static outpost mods can replace the entire scene graph.
+            local lock=e.anchor
+            Anchor.identify(E,session,lock,nil)
+            if lock.hash and lock.logged~=lock.hash then
+                lock.logged=lock.hash
+                emit('TRACK','g60='..id..' lock='..target..' type='..lock.hash..' family='..
+                    (lock.profile and lock.profile[1] or '-')..' no_position='..tostring(Anchor.no_root(lock)==true))
+            end
+            centerReason=lock.profile and lock.profile[1]
+            if Anchor.can_read(E,lock) then
                 root=vector(call(G.game_object_field,session,target,'position'))
-                if root and distance2(root,ORIGIN)>.01 then
-                    to,kind,centerReason=Anchor.point(e.anchor.building,root)
-                    kind='FABRICATOR_NET'
-                elseif point and distance2(point,ORIGIN)>1 then
-                    to,kind=point,'SYNC'
-                else
-                    kind='WAIT_TARGET_POSITION'
-                end
-            else
-                local targetUnit=sync and call(S.game_object_id_to_unit,sync,target)
-                local mapped=targetUnit~=nil and call(U.alive,targetUnit)==true
-                if targetUnit~=nil and (not mapped or call(S.unit_to_game_object_id,sync,targetUnit)~=target) then
-                    kind='BAD_TARGET_MAPPING'
-                else
-                    if mapped then root=unit_position(targetUnit) end
-                    if not root then
-                        local pos=vector(call(G.game_object_field,session,target,'position'))
-                        if pos and distance2(pos,ORIGIN)>.01 then root=pos end
-                    end
-                    if root and distance2(root,ORIGIN)<=.01 then root=nil end
-                    local model=mapped and targetUnit or nil
-                    local lock=e.anchor
-                    if mapped and lock.unit and lock.unit~=model then
-                        lock={id=target,start=time}
-                        e.anchor=lock
-                    end
-                    if mapped then lock.unit=model end
-                    if root then
-                        local preset=Anchor.identify(E,session,lock,model)
-                        if preset then
-                            to,kind,centerReason=Anchor.point(preset,root)
-                        elseif model then
-                            to=spatial.unit_center(model,root)
-                            if to then kind='UNIT_CENTER' end
-                        else
-                            warm_models()
-                            to,centerReason,model=spatial.resolve(target,root)
-                            preset=Anchor.model(E,lock,model)
-                            if preset then to,kind,centerReason=Anchor.point(preset,root)
-                            elseif to then kind='MODEL_CENTER' end
-                        end
-                    end
-                    if not to then
-                        if point and distance2(point,ORIGIN)>1 and (not root or distance2(point,root)<=25^2) then
-                            to,kind=point,'SYNC'
-                        elseif root and not model and spatialAt==time and time-lock.start<.18 then
-                            kind='WAIT_MODEL'
-                        elseif root then to,kind=root,'TARGET_POSITION'
-                        else kind='WAIT_TARGET_POSITION' end
-                    end
+                if root and distance2(root,ORIGIN)<=.01 then root=nil end
+            end
+            local blocked=Anchor.no_root(lock)
+            local route
+            if blocked then
+                mark('resource.lookup')
+                root,route=cannon(session,world,lock,from,time)
+                if route~=lock.lastCannon then
+                    emit('TRACK','RESOURCE type='..lock.hash..' target='..target..' via='..route..' origin='..coords(root))
+                    lock.lastCannon=route
                 end
             end
-        end
-        if kind=='NO_LOCK' or kind=='BAD_TARGET_MAPPING' then e.anchor=nil end
+            to,kind=locate(lock,root,point,blocked)
+            if not to and route then kind=route end
+            if time>=(lock.logNet or 0) then
+                lock.logNet=time+.20
+                local extra
+                -- Build 27243501 only. Diagnostic vector, never used as a marker.
+                if lock.hash=='fa6ddf17' or lock.hash=='6ba62b83' then
+                    local alias=lock.hash=='fa6ddf17' and 'ngjbpfg' or 'fkgswoa'
+                    if call(G.game_object_is_type,session,target,alias)==true then
+                        extra=vector(call(G.game_object_field,session,target,'nkjr1ra'))
+                    end
+                end
+                emit('TRACK',string.format('NET g60=%d target=%d type=%s via=%s sync=%s position=%s aux_a4c332a8=%s',
+                    id,target,lock.hash or '-',kind,coords(point),coords(root),coords(extra)))
+            end
+        else e.anchor=nil end
         local key=tostring(id)..'/'..tostring(target)..'/'..kind..'/'..source
         if (e.key~=key or (e.samples or 0)<4) and time>=(e.logAt or 0) then
             e.key=key;e.logAt=time+.25;e.samples=(e.samples or 0)+1
+            mark('track.metadata')
+            local function meta(k)
+                mark('track.'..k)
+                return field(id,k)
+            end
             emit('TRACK',string.format('g60=%d thrower=%s target=%s via=%s source=%s from=%s sync=%s root=%s end=%s match=%s activated=%s armed=%s state=%s',
-                id,tostring(field(id,'thrower')),tostring(target),kind,source,coords(from),coords(point),coords(root),coords(to),centerReason or "-",
-                tostring(field(id,'is_activated')),tostring(field(id,'is_armed')),tostring(field(id,'enabled_state'))))
+                id,tostring(meta('thrower')),tostring(target),kind,source,coords(from),coords(point),coords(root),coords(to),centerReason or "-",
+                tostring(meta('is_activated')),tostring(meta('is_armed')),tostring(meta('enabled_state'))))
         end
-        return {id=id,from=from,to=to,target=target,confirming=kind=='WAIT_MODEL'}
+        mark('row.ready')
+        return {id=id,from=from,to=to,target=target}
     end
     function api.update(dt)
         if api.stopped then return end
@@ -251,7 +234,7 @@ function M.new(E,emit,settings)
         if time>=nextScan then nextScan=time+.1;discover() end
         local network=owned.step(s,time)
         local ready=ensure_schema()
-        local sync=next(tracked) or next(network)
+        local sync=next(tracked)
         if sync then sync=call(G.unit_synchronizer,s) end
         local candidates={}
         for id in pairs(network) do candidates[id]=false end
@@ -272,7 +255,7 @@ function M.new(E,emit,settings)
             if ready then
                 local e=entries[id] or {}
                 entries[id]=e
-                local row=sample(sync,id,unit,e)
+                local row=sample(id,e)
                 if row then rows[#rows+1]=row end
             end
         end
@@ -281,10 +264,10 @@ function M.new(E,emit,settings)
             emit('READER',string.format('SCAN resource=%d %s candidates=%d active=%d schema=%s',
                 resourceCount,owned.summary(),count,#rows,tostring(ready)))
         end
-        local locked={}
-        for _,row in ipairs(rows) do if row.to or row.confirming then locked[row.target]=true end end
-        spatial.retain(locked)
+        local row=rows[1]
+        if row then trace(entries[row.id],row.id,'draw.enter') end
         lines.draw(rows)
+        if row then trace(entries[row.id],row.id,'draw.return') end
     end
     function api.set_settings(values) lines.set_settings(values) end
     function api.shutdown()

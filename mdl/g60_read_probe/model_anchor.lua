@@ -1,15 +1,19 @@
 local profiles=require('enemy_presets')
 local M={}
-local types,models,queries,buildings={},{},{},{}
+local types,queries,canonical={},{},{}
+-- Steam 27243501: these objects have no position (8bbeb160).
+local noRoot=require('missing_position')
 for _,p in ipairs(profiles) do
     for token in p[3]:gmatch('%S+') do
         local hash,name=token:match('^(%x+):?(.*)$')
+        canonical[hash]=hash;if name~='' then canonical[name]=hash end
         types[hash]=p
         if name~='' then types[name]=p end
-        queries[#queries+1]={hash,name,p}
-        if p[1]=='Fabricator' then buildings[#buildings+1]={hash,name,p} end
+        local q={hash,name,p}
+        if noRoot[hash] or p[1]=='Fabricator' then table.insert(queries,1,q)
+        else queries[#queries+1]=q end
     end
-    for hash in p[4]:gmatch('%S+') do models[hash]=p end
+
 end
 
 local function call(fn,...)
@@ -26,21 +30,31 @@ local function lookup(ids,v)
     end
     if type(v)~='string' then return nil end
     v=v:lower()
-    if types[v] then return types[v] end
+    if types[v] then return types[v],canonical[v] end
     local h=v:match('^#id%[(%x+)%]$') or v:gsub('^0x','')
-    if #h<=8 and h:match('^%x+$') then return types[string.rep('0',8-#h)..h],tonumber(h,16)~=0 end
+    if #h<=8 and h:match('^%x+$') then
+        h=string.rep('0',8-#h)..h
+        return types[h],h
+    end
 end
 
--- Check all Fabricator variants before even asking the synchronizer for a Unit.
-function M.fabricator(E,session,id)
-    local G,ids=E.GameSession,E.IdString32 or {}
-    for _,q in ipairs(buildings) do
-        if call(G.game_object_is_type,session,id,q[2])==true then return q[3] end
+function M.no_root(s) return noRoot[s.hash]~=nil end
+function M.can_read(E,s)
+    if s.hash and types[s.hash] then return not noRoot[s.hash] end
+    -- Unknown types need a verified schema. Never probe the field by reading it.
+    if s.allowed==nil then
+        s.allowed=false
+        local info=s.typeName and call((E.Network or {}).object_info,s.typeName)
+        if type(info)=='table' and type(info.fields)=='table' then
+            for _,f in pairs(info.fields) do
+                if type(f)=='table' then
+                    local _,h=lookup(E.IdString32 or {},f.id)
+                    if h=='8bbeb160' then s.allowed=true;break end
+                end
+            end
+        end
     end
-    for _,fn in ipairs({G.game_object_type or false,G.game_object_type_name or false}) do
-        local p=lookup(ids,call(fn,session,id))
-        if p and p[1]=='Fabricator' then return p end
-    end
+    return s.allowed
 end
 
 -- State belongs to one uninterrupted lock. Never cache a world point.
@@ -50,12 +64,14 @@ function M.identify(E,session,s,unit)
     if not s.cursor then
         s.cursor=1
         local byId,hash=lookup(ids,call(G.game_object_type,session,s.id))
-        local byName,namedHash=lookup(ids,call(G.game_object_type_name,session,s.id))
+        s.typeName=call(G.game_object_type_name,session,s.id)
+        local byName,namedHash=lookup(ids,s.typeName)
+        s.hash=byId and hash or namedHash or hash
         s.profile=byId or byName
         -- An explicit unknown network hash can reuse an existing mesh.
         s.unknown=not s.profile and (hash or namedHash)
     end
-    M.model(E,s,unit)
+
     -- Some hosts only expose is_type. Bound work and cache misses too.
     if not s.profile and type(G.game_object_is_type)=='function' then
         for i=s.cursor,math.min(#queries,s.cursor+31) do
@@ -64,25 +80,11 @@ function M.identify(E,session,s,unit)
             local key=q[2]
             if key=='' then key=call(ids.from_hex,q[1]) end
             if key and call(G.game_object_is_type,session,s.id,key)==true then
-                s.profile=q[3]
+                s.profile=q[3];s.hash=q[1]
                 break
             end
         end
     end
     return s.profile
-end
-function M.model(E,s,unit)
-    if not s.profile and not s.unknown and unit and unit~=s.checked then
-        s.checked=unit
-        local name=call((E.Unit or {}).debug_name,unit)
-        if type(name)=='string' then
-            name=name:lower()
-            s.profile=models[name:match('#id%[(%x+)%]') or name]
-        end
-    end
-    return s.profile
-end
-function M.point(p,root)
-    return {root[1],root[2],root[3]+p[2]},'PRESET',p[1]
 end
 return M

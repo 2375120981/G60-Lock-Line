@@ -26,11 +26,13 @@ function M.new(engine,emit)
         if world~=current_world then self:reset();current_world=world end
         cooldown=math.max(0,cooldown-1)
         if scan==nil and #candidates==0 and cooldown==0 then
+            emit('world_units')
             scan=World.units(world);cursor=1
             assert(type(scan)=='table' and #scan<=65536,'camera unit scan bound')
             emit('camera_scan units='..#scan)
         end
         if scan then
+            emit('camera_count_scan')
             local last=math.min(#scan,cursor+255)
             for i=cursor,last do
                 local unit=scan[i]
@@ -54,7 +56,9 @@ function M.new(engine,emit)
             local ok,result=pcall(function()
                 if Unit.alive(candidate.unit)~=true or Unit.num_cameras(candidate.unit)<candidate.index then return nil end
                 -- Resolve the camera afresh: never cache a camera userdata from a previous frame.
+                emit('camera_get')
                 local camera=Unit.camera(candidate.unit,candidate.index)
+                emit('camera_pose')
                 local p,f,r,u=pose_values(Camera.world_pose(camera))
                 local distance,axes=0,0
                 for i=1,3 do
@@ -74,6 +78,7 @@ function M.new(engine,emit)
         candidates=live_candidates
         if not best and not scan and cooldown==0 then candidates={} end
         if not best or ambiguous then status(ambiguous and 'ambiguous' or (#candidates==0 and 'not_found' or 'pose_mismatch'));return nil end
+        emit('near_range')
         local near=Camera.near_range(best.camera)
         assert(type(near)=='number' and near==near and near>0 and near<100,'camera near range bound')
         best.near=near+0.001
