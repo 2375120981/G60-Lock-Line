@@ -6,7 +6,7 @@ BASE='mods/2375120981/g60_lock_line/'
 ENTRY=BASE+'main'
 PATCH='9ba626afa44a3aa3.patch_0'
 LUA=0xA14E8DFA2CD117E2
-VERSION='1.2.8'
+VERSION='1.2.11'
 
 def resource_hash(name):
  data=name.encode();mask=(1<<64)-1;m=0xC6A4A7935BD1E995;h=len(data)*m&mask
@@ -110,7 +110,7 @@ def main():
 本模组为非官方适配，不代表 MDL3 作者或游戏官方提供担保。
 """
  guid=str(uuid.uuid5(uuid.NAMESPACE_URL,'https://github.com/2375120981/G60-Lock-Line/MDL'))
- manifest={'Guid':guid,'Name':'G60 锁定线','Version':VERSION,'Description':'使用原版模型高度、包围盒中心和网络坐标定位，按 G60 同步字段读取目标，支持配色和形状设置。需要 MDL3 dev70。'}
+ manifest={'Guid':guid,'Name':'G60 锁定线','Version':VERSION,'Description':'修复孢子塔和营地激光炮台锁定框缺失，优先使用 G60 同步点，支持配色和形状设置。需要 MDL3 dev70。'}
  files={'manifest.json':(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n').encode(),
   'mod-manager.xml':'<mod id="g60-lock-line-mdl" name="G60 锁定线" />\n'.encode('utf8'),
   'README.md':readme.encode(),'CREDITS.md':credits.encode(),PATCH:patch,PATCH+'.stream':b'',PATCH+'.gpu_resources':b''}

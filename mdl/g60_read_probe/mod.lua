@@ -1,5 +1,5 @@
 -- G60 Lock Line; MDL-managed lifecycle.
-local VERSION='1.2.8'
+local VERSION='1.2.11'
 local Runtime=require('network_tracker')
 local Visual=require('probe_visual')
 local Menu=require('probe_menu')
@@ -24,7 +24,7 @@ Definition={
     on_enable=function(ctx)
         stop()
         state={ctx=ctx or{},active=true}
-        log('READER','PRESET_CENTER START '..VERSION)
+        log('READER','STATIC_NODE START '..VERSION)
         local current=state
         local E=rawget(_G,'stingray')or{}
         state.runtime=Runtime.new(E,log,state.ctx.settings)

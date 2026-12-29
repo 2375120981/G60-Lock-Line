@@ -58,6 +58,7 @@ function M.new(E,emit,settings)
         if finite(x) and finite(y) and finite(z) then return {x,y,z} end
     end
     local locate=require('target_center').new(distance2)
+    local static=require('static_target').new(E,call,vector,distance2,emit)
     local cannon=require('heavy_cannon').new(E,vector,distance2)
     local function ensure_schema()
         if schema then return true end
@@ -168,13 +169,27 @@ function M.new(E,emit,settings)
                     (lock.profile and lock.profile[1] or '-')..' no_position='..tostring(Anchor.no_root(lock)==true))
             end
             centerReason=lock.profile and lock.profile[1]
-            if Anchor.can_read(E,lock) then
+            local guarded=Anchor.sync_only(lock)
+            if not guarded and Anchor.can_read(E,lock) then
                 root=vector(call(G.game_object_field,session,target,'position'))
                 if root and distance2(root,ORIGIN)<=.01 then root=nil end
             end
             local blocked=Anchor.no_root(lock)
             local route
-            if blocked then
+            if guarded then
+                route='STATIC_GUARD'
+                if not lock.guardLogged then
+                    emit('TRACK','STATIC_GUARD g60='..id..' target='..target..' type='..lock.hash..' sync='..coords(point))
+                    lock.guardLogged=true
+                end
+                if not point or distance2(point,ORIGIN)<=1 then
+                    root,route=static(world,lock,from,time,mark)
+                    if route~=lock.lastStatic then
+                        emit('TRACK','STATIC target='..target..' via='..route..' root='..coords(root))
+                        lock.lastStatic=route
+                    end
+                else lock.static=nil;lock.lastStatic=nil end
+            elseif blocked then
                 mark('resource.lookup')
                 root,route=cannon(session,world,lock,from,time)
                 if route~=lock.lastCannon then
@@ -183,6 +198,7 @@ function M.new(E,emit,settings)
                 end
             end
             to,kind=locate(lock,root,point,blocked)
+            if root and guarded then kind=route end
             if not to and route then kind=route end
             if time>=(lock.logNet or 0) then
                 lock.logNet=time+.20

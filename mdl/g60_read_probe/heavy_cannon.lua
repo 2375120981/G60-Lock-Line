@@ -21,6 +21,7 @@ function M.new(E,vector,d2)
         local id=lock.id
         local spec=missing[lock.hash]
         if not spec then return nil,'UNLISTED' end
+        if spec.syncOnly then return nil,'STATIC_GUARD' end
         if call(G.game_object_exists,session,id)~=true or
             call(G.game_object_is_type,session,id,spec.alias)~=true then return nil,'CANNON_GONE' end
         local sy=call(G.unit_synchronizer,session)

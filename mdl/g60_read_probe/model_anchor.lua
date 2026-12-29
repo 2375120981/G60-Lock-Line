@@ -3,6 +3,11 @@ local M={}
 local types,queries,canonical={},{},{}
 -- Steam 27243501: these objects have no position (8bbeb160).
 local noRoot=require('missing_position')
+local protected={}
+function M.sync_only(lock)
+    local spec=noRoot[lock.hash]
+    return spec and spec.syncOnly==true
+end
 for _,p in ipairs(profiles) do
     for token in p[3]:gmatch('%S+') do
         local hash,name=token:match('^(%x+):?(.*)$')
@@ -10,7 +15,8 @@ for _,p in ipairs(profiles) do
         types[hash]=p
         if name~='' then types[name]=p end
         local q={hash,name,p}
-        if noRoot[hash] or p[1]=='Fabricator' then table.insert(queries,1,q)
+        if noRoot[hash] and noRoot[hash].syncOnly then protected[#protected+1]=q
+        elseif noRoot[hash] or p[1]=='Fabricator' then table.insert(queries,1,q)
         else queries[#queries+1]=q end
     end
 
@@ -62,6 +68,13 @@ function M.identify(E,session,s,unit)
     if s.profile then return s.profile end
     local G,ids=E.GameSession,E.IdString32 or {}
     if not s.cursor then
+        -- Identify guarded objects on the first tick, before generic type/schema lookups.
+        for _,q in ipairs(protected) do
+            if call(G.game_object_is_type,session,s.id,q[2])==true then
+                s.hash=q[1];s.profile=q[3]
+                return s.profile
+            end
+        end
         s.cursor=1
         local byId,hash=lookup(ids,call(G.game_object_type,session,s.id))
         s.typeName=call(G.game_object_type_name,session,s.id)

@@ -160,7 +160,7 @@ assert(#drawn==1 and readsTarget==before)
 assert(table.concat(logs,' '):find('CANNON_ESTIMATE',1,true))
 assert(table.concat(logs,' '):find('CANNON_AMBIGUOUS',1,true))
 -- All guard entries, including shared resources and missing resources.
-local guarded,resources=0,0
+local guarded,resources,isolated=0,0,0
 local specs=env.require(BASE..'missing_position')
 local anchor=env.require(BASE..'model_anchor')
 local resolver=env.require(BASE..'heavy_cannon').new(E,function(p)return p end,
@@ -178,14 +178,128 @@ for hash,spec in pairs(specs) do
     turrets={12}
     local point,why
     for j=1,5 do point,why=resolver(session,scene,lock,{1,10+j,1},j*.1) end
-    if spec.resource then
+    if spec.syncOnly then
+        isolated=isolated+1
+        assert(not point and why=='STATIC_GUARD' and requests==0,hash)
+    elseif spec.resource then
         resources=resources+1
         assert(why=='CANNON_ESTIMATE' and point==positions[12] and requests==5,hash)
     else
         assert(not point and why=='NO_VERIFIED_RESOURCE' and requests==0,hash)
     end
 end
-assert(guarded==46 and resources==39)
+assert(guarded==46 and resources==33 and isolated==6)
+-- Exercise the packaged tracker, with both alias-only and direct type hosts.
+local originalType=G.game_object_type
+local map=S.game_object_id_to_unit
+local oldList=E.World.units_by_resource
+local forbiddenCalls=0
+S.game_object_id_to_unit=function(...)forbiddenCalls=forbiddenCalls+1;return map(...)end
+G.unit_synchronizer=function()forbiddenCalls=forbiddenCalls+1;return 'sync' end
+E.World.units_by_resource=function(w,r)
+    if r~='resource' then forbiddenCalls=forbiddenCalls+1 end
+    return oldList(w,r)
+end
+E.IdString64.from_hex=function(h)
+    if h~='8e325c933e55bf62' then forbiddenCalls=forbiddenCalls+1 end
+    return 'resource'
+end
+local startReads=readsTarget
+for hash in ('398e6cd8 87136194 9b09c354 f7335279 43f3fd0a 4bef0443'):gmatch('%x+') do
+    for _,aliasOnly in ipairs({true,false}) do
+        fields.target_goid=32767;step()
+        G.game_object_type=function()if not aliasOnly then return hash end end
+        G.game_object_is_type=function(s,id,k)
+            return isType(s,id,k) or (aliasOnly and id==600 and k==specs[hash].alias)
+        end
+        fields.throwable_position=nil
+        fields.target_goid=600;fields.target_position={0,0,0};step(10)
+        assert(#drawn==1 and readsTarget==startReads and forbiddenCalls==0,hash)
+        fields.target_position={-2,17,3};step();line(970,530,940,510)
+        fields.target_position={0,0,0};step();assert(#drawn==1)
+    end
+end
+assert(forbiddenCalls==0 and readsTarget==startReads)
+assert(table.concat(logs,' '):find('STATIC_GUARD g60=',1,true))
+do
+    local translation=E.Matrix4x4.translation
+    local poses,list,points=0,{12},{}
+    E.Unit.world_position=forbidden;E.Unit.num_scene_graph_items=function()return 1 end
+    E.Unit.world_pose=function(u,node)
+        poses=poses+1
+        if node~=0 then forbiddenCalls=forbiddenCalls+1 end
+        return points[u]
+    end
+    E.Matrix4x4.translation=function(p)
+        if type(p)=='table' then return p end
+        return translation(p)
+    end
+    E.IdString64.from_hex=function(h)
+        if h=='8e325c933e55bf62' then return 'resource' end
+        if h~=specs[enemy].resource then forbiddenCalls=forbiddenCalls+1 end
+        return 'fixed'
+    end
+    E.World.units_by_resource=function(w,r)
+        if r=='fixed' then return list end
+        return oldList(w,r)
+    end
+    G.game_object_type=originalType
+    G.game_object_is_type=isType
+    local function fly()
+        fields.target_goid=32767;step();assert(#drawn==1)
+        fields.target_goid=600
+        for j=0,2 do
+            fields.throwable_position={1,10+j,1};step()
+            if j<2 then assert(#drawn==1) end
+        end
+    end
+    for h,dz in pairs({['398e6cd8']=12,['f7335279']=2.772}) do
+        enemy=h
+        list={12};points[12]={1,60,1}
+        local beforePose=poses
+        fly();line(970,530,970,530-10*dz)
+        fields.throwable_position={4,14,2};step(5);line(1000,520,970,530-10*dz)
+        assert(poses==beforePose+1)
+        fields.target_position={-2,17,3};step();line(1000,520,940,510)
+        fields.target_position={0,0,0};step();assert(#drawn==1)
+        list={12,13};points[13]={2,65,1};fly();assert(#drawn==1)
+        points[12]={0,0,0};points[13]={1,0/0,0};fly();assert(#drawn==1)
+    end
+    assert(forbiddenCalls==0 and readsTarget==startReads and bad==0)
+    assert(table.concat(logs,' '):find('STATIC_AMBIGUOUS',1,true))
+    assert(table.concat(logs,' '):find('STATIC_NO_ROOT',1,true))
+    local nodeCount,readsOne=2,0
+    E.Unit.num_scene_graph_items=function()return nodeCount end
+    list={12}
+    local zeroMode='zero'
+    E.Unit.world_pose=function(u,node)
+        if node==0 then
+            if zeroMode=='error' then error('root unavailable') end
+            if zeroMode=='far' then return {1,400,1} end
+            return {0,0,0}
+        end
+        readsOne=readsOne+1
+        return {1,60,1}
+    end
+    for h,dz in pairs({['398e6cd8']=12,['f7335279']=2.772}) do
+        enemy=h
+        for _,mode in ipairs({'zero','error','far'}) do
+            zeroMode=mode
+            fly();line(970,530,970,530-10*dz)
+        end
+    end
+    for _,count in ipairs({0,1,1.5,65537,false}) do
+        nodeCount=count;fly();assert(#drawn==1)
+    end
+    assert(readsOne==6 and forbiddenCalls==0 and readsTarget==startReads and bad==0)
+    assert(table.concat(logs,' '):find('pose0=far=',1,true))
+    assert(table.concat(logs,' '):find('pose0=error=',1,true))
+    E.Matrix4x4.translation=translation;E.Unit.world_pose=nil
+end
+G.game_object_type=originalType
+G.unit_synchronizer=nil
+S.game_object_id_to_unit=map
+E.World.units_by_resource=oldList
 G.game_object_is_type=isType
 E.IdString64.from_hex=oldHash
 E.Unit.world_position=getPos;E.Unit.num_scene_graph_items=forbidden
@@ -221,5 +335,5 @@ live[600]=false;step();assert(#drawn==1)
 fields.has_exploded=true;step();assert(#drawn==0 and bad==0)
 assert(table.concat(logs,' '):find('aux_a4c332a8=10.00,20.00,30.00',1,true))
 addon.on_disable()
-return {all_resource_routes=true,missing_resource_guard=true,cannon_id=true,ambiguous_guard=true,trajectory=true,per_type_233=true,vanilla_box=true,preset_priority=true,fabricator_guard=true,invalid_sync=true,
+return {node1_recovery=true,node_limit=true,node_diagnostics=true,static_pose_both=true,static_ambiguity=true,static_invalid=true,static_cache=true,static_guard=true,guard_sync_only=true,guard_alias=true,all_resource_routes=true,missing_resource_guard=true,cannon_id=true,ambiguous_guard=true,trajectory=true,per_type_233=true,vanilla_box=true,preset_priority=true,fabricator_guard=true,invalid_sync=true,
     turret_guard=true,aux_log_only=true,loss=true,exploded=true,held=true,source_fallback=true}
